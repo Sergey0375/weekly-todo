@@ -121,6 +121,72 @@
         transition: width 180ms ease;
       }
 
+      .motivation-panel {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 18px;
+        margin-bottom: 18px;
+        padding: 18px 20px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        background: rgba(255, 255, 255, 0.72);
+        box-shadow: var(--shadow);
+      }
+
+      .motivation-copy {
+        display: grid;
+        gap: 6px;
+      }
+
+      .motivation-label {
+        margin: 0;
+        color: var(--sage-dark);
+        font-size: 0.82rem;
+        font-weight: 800;
+        text-transform: uppercase;
+      }
+
+      .motivation-text {
+        margin: 0;
+        font-size: 1.08rem;
+        line-height: 1.45;
+      }
+
+      .focus-meter {
+        display: grid;
+        min-width: 148px;
+        gap: 7px;
+        justify-items: end;
+      }
+
+      .focus-ring {
+        display: inline-grid;
+        place-items: center;
+        width: 68px;
+        height: 68px;
+        border-radius: 50%;
+        background:
+          conic-gradient(var(--sage-dark) 0deg, var(--surface-soft) 0deg),
+          var(--surface-soft);
+        color: var(--ink);
+        font-weight: 800;
+      }
+
+      .focus-ring span {
+        display: inline-grid;
+        place-items: center;
+        width: 54px;
+        height: 54px;
+        border-radius: inherit;
+        background: rgba(255, 255, 255, 0.92);
+      }
+
+      .focus-caption {
+        color: var(--muted);
+        font-size: 0.88rem;
+      }
+
       .week-grid {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
@@ -212,6 +278,10 @@
         text-decoration-thickness: 2px;
       }
 
+      .task.just-done {
+        animation: soft-pop 420ms ease;
+      }
+
       .icon-button {
         display: inline-grid;
         place-items: center;
@@ -291,6 +361,48 @@
         line-height: 1.4;
       }
 
+      .toast {
+        position: fixed;
+        right: 20px;
+        bottom: 20px;
+        z-index: 10;
+        max-width: min(360px, calc(100% - 40px));
+        padding: 13px 16px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        background: rgba(255, 255, 255, 0.92);
+        box-shadow: var(--shadow);
+        color: var(--ink);
+        opacity: 0;
+        transform: translateY(12px);
+        transition:
+          opacity 180ms ease,
+          transform 180ms ease;
+        pointer-events: none;
+      }
+
+      .toast.show {
+        opacity: 1;
+        transform: translateY(0);
+      }
+
+      @keyframes soft-pop {
+        0% {
+          transform: scale(1);
+          background: var(--surface);
+        }
+
+        45% {
+          transform: scale(1.015);
+          background: #edf5ef;
+        }
+
+        100% {
+          transform: scale(1);
+          background: var(--surface);
+        }
+      }
+
       @media (max-width: 1120px) {
         .week-grid {
           grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -310,6 +422,15 @@
 
         .progress-panel {
           min-width: 0;
+        }
+
+        .motivation-panel {
+          grid-template-columns: 1fr;
+        }
+
+        .focus-meter {
+          min-width: 0;
+          justify-items: start;
         }
 
         .week-grid {
@@ -348,8 +469,25 @@
         </section>
       </header>
 
+      <section class="motivation-panel" aria-live="polite">
+        <div class="motivation-copy">
+          <p class="motivation-label">Настрой</p>
+          <p class="motivation-text" id="motivationText">
+            Один спокойный шаг уже двигает неделю вперед.
+          </p>
+        </div>
+        <div class="focus-meter" aria-label="Энергия прогресса">
+          <div class="focus-ring" id="focusRing">
+            <span id="focusPercent">0%</span>
+          </div>
+          <span class="focus-caption" id="focusCaption">Тихий старт</span>
+        </div>
+      </section>
+
       <section class="week-grid" id="weekGrid" aria-label="Todo на неделю"></section>
     </main>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
     <template id="dayTemplate">
       <article class="day-card">
@@ -401,7 +539,55 @@
       const weekGrid = document.querySelector("#weekGrid");
       const progressText = document.querySelector("#progressText");
       const progressFill = document.querySelector("#progressFill");
+      const motivationText = document.querySelector("#motivationText");
+      const focusRing = document.querySelector("#focusRing");
+      const focusPercent = document.querySelector("#focusPercent");
+      const focusCaption = document.querySelector("#focusCaption");
+      const toast = document.querySelector("#toast");
+      let toastTimer;
+      let lastCompletedTaskKey = null;
       let state = loadState();
+
+      const motivationSteps = [
+        {
+          min: 100,
+          text: "Неделя закрыта красиво. Можно выдохнуть и забрать это ощущение с собой.",
+          caption: "Готово",
+        },
+        {
+          min: 75,
+          text: "Финиш уже рядом. Осталось не давить на себя, а просто довести важное.",
+          caption: "Финиш близко",
+        },
+        {
+          min: 50,
+          text: "Половина пути за спиной. Это уже не намерение, а настоящий ритм.",
+          caption: "Хороший ритм",
+        },
+        {
+          min: 25,
+          text: "Неделя набирает ход. Маленькие галочки складываются в спокойный контроль.",
+          caption: "Разгон",
+        },
+        {
+          min: 1,
+          text: "Первый пункт сделан. Самое трудное часто именно начать, и ты уже там.",
+          caption: "Старт взят",
+        },
+        {
+          min: 0,
+          text: "Один спокойный шаг уже двигает неделю вперед.",
+          caption: "Тихий старт",
+        },
+      ];
+
+      const doneMessages = [
+        "Есть. Еще один кусочек недели стал легче.",
+        "Хорошо закрыто. Можно идти дальше без лишнего шума.",
+        "Отличная галочка. Маленький порядок тоже порядок.",
+        "Задача ушла из головы и стала результатом.",
+        "Спокойно, точно, по делу. Это засчитывается.",
+      ];
 
       function loadState() {
         try {
@@ -422,7 +608,10 @@
 
       function createTaskElement(task, dayIndex, taskIndex) {
         const item = document.createElement("li");
-        item.className = `task${task.done ? " done" : ""}`;
+        const taskKey = `${dayIndex}-${taskIndex}`;
+        item.className = `task${task.done ? " done" : ""}${
+          lastCompletedTaskKey === taskKey ? " just-done" : ""
+        }`;
 
         const checkbox = document.createElement("input");
         checkbox.className = "task-check";
@@ -432,7 +621,14 @@
         checkbox.addEventListener("change", () => {
           state[dayIndex][taskIndex].done = checkbox.checked;
           saveState();
+          if (checkbox.checked) {
+            lastCompletedTaskKey = taskKey;
+            showToast(doneMessages[Math.floor(Math.random() * doneMessages.length)]);
+          }
           render();
+          window.setTimeout(() => {
+            lastCompletedTaskKey = null;
+          }, 450);
         });
 
         const text = document.createElement("span");
@@ -467,9 +663,27 @@
         const done = tasks.filter((task) => task.done).length;
         const total = tasks.length;
         const percent = total === 0 ? 0 : Math.round((done / total) * 100);
+        const motivation = motivationSteps.find((step) => percent >= step.min);
+        const degrees = Math.round((percent / 100) * 360);
 
         progressText.textContent = `${done} из ${total}`;
         progressFill.style.width = `${percent}%`;
+        motivationText.textContent = motivation.text;
+        focusPercent.textContent = `${percent}%`;
+        focusCaption.textContent = motivation.caption;
+        focusRing.style.background = `
+          conic-gradient(var(--sage-dark) ${degrees}deg, var(--surface-soft) ${degrees}deg),
+          var(--surface-soft)
+        `;
+      }
+
+      function showToast(message) {
+        toast.textContent = message;
+        toast.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toast.classList.remove("show");
+        }, 2400);
       }
 
       function render() {
